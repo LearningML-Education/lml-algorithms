@@ -6,8 +6,8 @@ import {
     getSuffledAndSplittedTensorsAndValidationData
 } from './util';
 
-const JSZip = JSZipModule?.default ?? JSZipModule;
-const saveAs = FileSaverModule?.saveAs ?? FileSaverModule?.default ?? globalThis?.saveAs;
+const JSZip = JSZipModule.default || JSZipModule;
+const saveAs = FileSaverModule.saveAs || FileSaverModule.default;
 
 function concatWithNulls(ndarray1, ndarray2) {
     if (ndarray1 == null && ndarray2 == null) {
@@ -146,7 +146,7 @@ class KNNClassifier {
      * length for cosine, or the range of every feature for euclidean.
      */
     getPreparedDataset(distance) {
-        if (this.preparedDataset?.distance === distance) {
+        if (this.preparedDataset != null && this.preparedDataset.distance === distance) {
             return this.preparedDataset;
         }
         this.clearTrainDatasetMatrix();
@@ -443,7 +443,7 @@ export class KNN {
      * usar se sustituye por el valor por defecto.
      */
     restoreHyperParameters(metadata) {
-        const saved = metadata?.hyperparameters || {};
+        const saved = (metadata && metadata.hyperparameters) || {};
         this.hyperparams = {
             ...this.hyperparams,
             ...saved,

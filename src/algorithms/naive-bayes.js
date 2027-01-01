@@ -6,8 +6,8 @@ import {
     getSuffledAndSplittedTensorsAndValidationData
 } from './util';
 
-const JSZip = JSZipModule?.default ?? JSZipModule;
-const saveAs = FileSaverModule?.saveAs ?? FileSaverModule?.default ?? globalThis?.saveAs;
+const JSZip = JSZipModule.default || JSZipModule;
+const saveAs = FileSaverModule.saveAs || FileSaverModule.default;
 
 export class NaiveBayes {
 
