@@ -6,8 +6,8 @@ import {
     getSuffledAndSplittedTensorsAndValidationData
 } from './util';
 
-const JSZip = JSZipModule?.default ?? JSZipModule;
-const saveAs = FileSaverModule?.saveAs ?? FileSaverModule?.default ?? globalThis?.saveAs;
+const JSZip = JSZipModule.default || JSZipModule;
+const saveAs = FileSaverModule.saveAs || FileSaverModule.default;
 
 function concatWithNulls(ndarray1, ndarray2) {
     if (ndarray1 == null && ndarray2 == null) {
@@ -39,15 +39,30 @@ function topK(values, k) {
 }
 
 
+/**
+ * Medidas con las que KNN busca los vecinos más cercanos:
+ *
+ * - euclidean: distancia en línea recta, con cada característica escalada entre
+ *   el mínimo y el máximo de los ejemplos de entrenamiento.
+ * - cosine: compara la dirección de los vectores y no tiene en cuenta su longitud.
+ */
+export const KNN_DISTANCES = Object.freeze({
+    EUCLIDEAN: 'euclidean',
+    COSINE: 'cosine'
+});
+
+// La que se usaba antes de poder elegirla. Los modelos guardados entonces no la indican.
+const DEFAULT_DISTANCE = KNN_DISTANCES.COSINE;
+
 class KNNClassifier {
 
     constructor() {
-        // The full concatenated dataset that is constructed lazily before making a
-        // prediction.
-        this.trainDatasetMatrix;
+        // The full concatenated dataset, prepared for a distance. It is constructed
+        // lazily before making a prediction.
+        this.preparedDataset = null;
 
         // Individual class datasets used when adding examples. These get concatenated
-        // into the full trainDatasetMatrix when a prediction is made.
+        // into the full dataset when a prediction is made.
         this.classDatasetMatrices = {};
         this.classExampleCount = {};
 
@@ -76,19 +91,17 @@ class KNNClassifier {
         }
 
         tf.tidy(() => {
-            const normalizedExample =
-                this.normalizeVectorToUnitLength(tf.reshape(example, [example.size]));
-            const exampleSize = normalizedExample.shape[0];
+            const exampleSize = example.size;
+            const row = tf.reshape(example, [1, exampleSize]);
 
             if (this.classDatasetMatrices[label] == null) {
-                this.classDatasetMatrices[label] =
-                    tf.reshape(normalizedExample, [1, exampleSize]);
+                this.classDatasetMatrices[label] = row.clone();
             } else {
                 const newTrainLogitsMatrix =
                     tf.concat([
                         tf.reshape(this.classDatasetMatrices[label],
                             [this.classExampleCount[label], exampleSize]),
-                        tf.reshape(normalizedExample, [1, exampleSize])
+                        row
                     ], 0);
 
                 this.classDatasetMatrices[label].dispose();
@@ -105,43 +118,63 @@ class KNNClassifier {
     }
 
     /**
-     * This method return distances between the input and all examples in the
-     * dataset.
+     * Returns how close the input is to every example in the dataset. Higher is
+     * closer.
      *
      * @param input The input example.
-     * @returns cosine similarities for each entry in the database.
+     * @param distance One of KNN_DISTANCES.
      */
-    similarities(input) {
+    similarities(input, distance = DEFAULT_DISTANCE) {
         return tf.tidy(() => {
-            const normalizedExample =
-                this.normalizeVectorToUnitLength(tf.reshape(input, [input.size]));
-            const exampleSize = normalizedExample.shape[0];
+            const dataset = this.getPreparedDataset(distance);
+            const row = tf.reshape(input, [1, input.size]);
 
-            // Lazily create the logits matrix for all training examples if necessary.
-            if (this.trainDatasetMatrix == null) {
-                let newTrainLogitsMatrix = null;
-
-                for (const label in this.classDatasetMatrices) {
-                    newTrainLogitsMatrix = concatWithNulls(
-                        newTrainLogitsMatrix, this.classDatasetMatrices[label]);
-                }
-                this.trainDatasetMatrix = newTrainLogitsMatrix;
+            if (distance === KNN_DISTANCES.EUCLIDEAN) {
+                const scaled = tf.div(tf.sub(row, dataset.min), dataset.range);
+                return tf.neg(tf.sum(tf.squaredDifference(dataset.matrix, scaled), 1));
             }
 
-            if (this.trainDatasetMatrix == null) {
-                console.warn('Cannot predict without providing training examples.');
-                return null;
-            }
-
-            tf.keep(this.trainDatasetMatrix);
-
-            const numExamples = this.getNumExamples();
             return tf.reshape(
-                tf.matMul(
-                    tf.reshape(this.trainDatasetMatrix, [numExamples, exampleSize]),
-                    tf.reshape(normalizedExample, [exampleSize, 1])
-                ), [numExamples]);
+                tf.matMul(dataset.matrix, this.normalizeRowsToUnitLength(row), false, true),
+                [this.getNumExamples()]
+            );
         });
+    }
+
+    /**
+     * Joins the examples of all classes and applies what the distance needs: unit
+     * length for cosine, or the range of every feature for euclidean.
+     */
+    getPreparedDataset(distance) {
+        if (this.preparedDataset != null && this.preparedDataset.distance === distance) {
+            return this.preparedDataset;
+        }
+        this.clearTrainDatasetMatrix();
+
+        const tensors = tf.tidy(() => {
+            let examples = null;
+            for (const label in this.classDatasetMatrices) {
+                examples = concatWithNulls(examples, this.classDatasetMatrices[label]);
+            }
+
+            if (distance !== KNN_DISTANCES.EUCLIDEAN) {
+                return { matrix: this.normalizeRowsToUnitLength(examples) };
+            }
+
+            const min = tf.min(examples, 0, true);
+            const range = tf.sub(tf.max(examples, 0, true), min);
+            // A feature with a single value has no range to divide by.
+            const safeRange = tf.where(tf.greater(range, 0), range, tf.onesLike(range));
+            return {
+                min,
+                range: safeRange,
+                matrix: tf.div(tf.sub(examples, min), safeRange)
+            };
+        });
+
+        Object.values(tensors).forEach(tensor => tf.keep(tensor));
+        this.preparedDataset = { distance, ...tensors };
+        return this.preparedDataset;
     }
 
     /**
@@ -149,10 +182,12 @@ class KNNClassifier {
      * added inputs and their classes.
      *
      * @param input The input to predict the class for.
+     * @param k The number of neighbors.
+     * @param distance One of KNN_DISTANCES.
      * @returns A dict of the top class for the input and an array of confidence
      * values for all possible classes.
      */
-    async predictClass(input, k = 3) {
+    async predictClass(input, k = 3, distance = DEFAULT_DISTANCE) {
         if (k < 1) {
             throw new Error(
                 `Please provide a positive integer k value to predictClass.`);
@@ -162,7 +197,7 @@ class KNNClassifier {
                 `You have not added any examples to the KNN classifier. ` +
                 `Please add examples before calling predictClass.`);
         }
-        const knn = tf.tidy(() => tf.cast(this.similarities(input), 'float32'));
+        const knn = tf.tidy(() => tf.cast(this.similarities(input, distance), 'float32'));
         const kVal = Math.min(k, this.getNumExamples());
         const topKIndices = topK(await knn.data(), kVal).indices;
         knn.dispose();
@@ -268,24 +303,25 @@ class KNNClassifier {
     }
 
     /**
-     * Clear the lazily-loaded train logits matrix due to a change in
-     * training data.
+     * Clear the lazily-prepared dataset due to a change in training data or in
+     * the distance.
      */
     clearTrainDatasetMatrix() {
-        if (this.trainDatasetMatrix != null) {
-            this.trainDatasetMatrix.dispose();
-            this.trainDatasetMatrix = null;
+        if (this.preparedDataset != null) {
+            const { distance, ...tensors } = this.preparedDataset;
+            Object.values(tensors).forEach(tensor => tensor.dispose());
+            this.preparedDataset = null;
         }
     }
 
     /**
-     * Normalize the provided vector to unit length.
+     * Normalize every row to unit length. A row of zeros has no direction and
+     * stays as zeros.
      */
-    normalizeVectorToUnitLength(vec) {
+    normalizeRowsToUnitLength(matrix) {
         return tf.tidy(() => {
-            const sqrtSum = tf.norm(vec);
-
-            return tf.div(vec, sqrtSum);
+            const norms = tf.norm(matrix, 'euclidean', 1, true);
+            return tf.div(matrix, tf.where(tf.greater(norms, 0), norms, tf.onesLike(norms)));
         });
     }
 
@@ -324,6 +360,7 @@ export class KNN {
         this.labels = [];
         this.hyperparams = {
             K: 5,
+            distance: DEFAULT_DISTANCE
         };
         this.features = new Map();
     }
@@ -392,8 +429,26 @@ export class KNN {
     }
 
 
+    /**
+     * @param {Object} params
+     * @param {number} params.K        - número de vecinos
+     * @param {string} params.distance - uno de KNN_DISTANCES; si falta, 'cosine'
+     */
     setHyperParameters(params) {
         this.hyperparams = params;
+    }
+
+    /**
+     * Recupera los hiperparámetros guardados con el modelo. Un K que no se pueda
+     * usar se sustituye por el valor por defecto.
+     */
+    restoreHyperParameters(metadata) {
+        const saved = (metadata && metadata.hyperparameters) || {};
+        this.hyperparams = {
+            ...this.hyperparams,
+            ...saved,
+            K: saved.K >= 1 ? saved.K : this.hyperparams.K
+        };
     }
 
     saveToMemory() {
@@ -433,6 +488,7 @@ export class KNN {
     loadFromLocalstorage() {
 
         let lmlModel = JSON.parse(localStorage.getItem('lmlModel'));
+        this.restoreHyperParameters(lmlModel.model.metadata);
 
         if ('features' in lmlModel.model) {
             return this.examplesToKNN(lmlModel.model.features).then(r => {
@@ -480,6 +536,7 @@ export class KNN {
             let data = r[2];
             return this.examplesToKNN(features).then(r => {
                 this.labels = metadata.labels;
+                this.restoreHyperParameters(metadata);
                 return {
                     lmlModel: this,
                     lmlModelMetadata: {
@@ -532,8 +589,8 @@ export class KNN {
 
     classify(inputTensor) {
                       
-        let k = this.hyperparams.K;
-        return this.model.predictClass(inputTensor, k).then(prediction => {
+        const { K, distance } = this.hyperparams;
+        return this.model.predictClass(inputTensor, K, distance).then(prediction => {
             let results = [];
             for (let i in prediction.confidences) {
                 results.push([this.labels[i], prediction.confidences[i]]);

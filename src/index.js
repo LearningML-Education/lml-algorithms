@@ -4,7 +4,7 @@ import { audioEncoder, collectExample, playRawAudio } from "./feature-extraction
 import { bowEncoder, buildVocabulary, setVocabulary } from "./feature-extraction/bowEncoder";
 
 import { LMLSequential } from "./algorithms/sequential";
-import { KNN } from "./algorithms/knn";
+import { KNN, KNN_DISTANCES } from "./algorithms/knn";
 import { NaiveBayes } from "./algorithms/naive-bayes";
 import { LMLModelFactory } from "./algorithms/modelFactory";
 import {
@@ -25,6 +25,7 @@ export {
         setVocabulary,
         LMLSequential,
         KNN,
+        KNN_DISTANCES,
         NaiveBayes,
         LMLModelFactory,
         confusionMatrix,
