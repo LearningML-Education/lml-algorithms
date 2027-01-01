@@ -36,7 +36,21 @@ Exportada desde `src/index.js`:
 - Encoders: `getMobilenetEncoder`, `numericalEncoder`, `bowEncoder`, `audioEncoder`
 - Audio helpers: `collectExample`, `playRawAudio`
 - Algoritmos: `LMLSequential`, `KNN`, `NaiveBayes`, `LMLModelFactory`
+- Medidas de KNN: `KNN_DISTANCES`
 - Utilidades: `confusionMatrix`, `transformObjectToMapWithTensors`, `combineMapsOfTensors`, `extendArraysInObject`
+
+### Hiperparámetros de KNN
+
+```js
+knn.setHyperParameters({ K: 5, distance: KNN_DISTANCES.EUCLIDEAN });
+```
+
+- `K`: número de vecinos.
+- `distance`: cómo se buscan los vecinos más cercanos.
+  - `'euclidean'`: distancia en línea recta. Cada característica se escala antes entre el mínimo y el máximo de los ejemplos de entrenamiento, para que no domine la de valores más grandes.
+  - `'cosine'` (por defecto): compara la dirección de los vectores, sin tener en cuenta su longitud. Es la medida que se usaba antes de la versión 1.1.0, y la que se aplica a los modelos guardados que no indican ninguna.
+
+Los dos se guardan con el modelo y se recuperan al cargarlo.
 
 ## Tests
 
