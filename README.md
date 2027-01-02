@@ -36,7 +36,7 @@ npm install
 Exportada desde `src/index.js`:
 
 - Encoders: `getMobilenetEncoder`, `numericalEncoder`, `bowEncoder`, `audioEncoder`
-- Audio helpers: `collectExample`, `playRawAudio`
+- Audio helpers: `collectExample`, `playRawAudio`, `loadAudioModel`, `setAudioModelUrl`
 - Algoritmos: `LMLSequential`, `KNN`, `NaiveBayes`, `LMLModelFactory`
 - Medidas de KNN: `KNN_DISTANCES`
 - Utilidades: `confusionMatrix`, `transformObjectToMapWithTensors`, `combineMapsOfTensors`, `extendArraysInObject`
@@ -53,6 +53,16 @@ knn.setHyperParameters({ K: 5, distance: KNN_DISTANCES.EUCLIDEAN });
   - `'cosine'` (por defecto): compara la dirección de los vectores, sin tener en cuenta su longitud. Es la medida que se usaba antes de la versión 1.1.1, y la que se aplica a los modelos guardados que no indican ninguna.
 
 Los dos se guardan con el modelo y se recuperan al cargarlo.
+
+### Modelo de sonidos
+
+```js
+setAudioModelUrl('https://ejemplo.org/lml-editor');
+```
+
+- El modelo se carga la primera vez que se graba o se codifica un sonido. `loadAudioModel()` lo prepara antes.
+- `setAudioModelUrl(url)` indica de dónde se descarga. Hay que llamarla antes de usar sonidos, y el modelo tiene que estar en `<url>/models/speech-commands_v0.5_browser_fft_18w`.
+- Si no se llama, se descarga de `storage.googleapis.com`, como en las versiones anteriores.
 
 ## Tests
 
