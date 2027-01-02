@@ -1,6 +1,6 @@
 import { getMobilenetEncoder } from "./feature-extraction/mobilenet";
 import { numericalEncoder } from "./feature-extraction/numerical";
-import { audioEncoder, collectExample, playRawAudio } from "./feature-extraction/audioEncoder";
+import { audioEncoder, collectExample, loadAudioModel, playRawAudio, setAudioModelUrl } from "./feature-extraction/audioEncoder";
 import { bowEncoder, buildVocabulary, setVocabulary } from "./feature-extraction/bowEncoder";
 
 import { LMLSequential } from "./algorithms/sequential";
@@ -20,7 +20,9 @@ export {
         bowEncoder,
         audioEncoder,
         collectExample,
+        loadAudioModel,
         playRawAudio,
+        setAudioModelUrl,
         buildVocabulary,
         setVocabulary,
         LMLSequential,

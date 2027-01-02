@@ -1,25 +1,65 @@
 import * as tf from '@tensorflow/tfjs';
 import * as speechCommands from 'lml-speech-commands';
 
+const AUDIO_MODEL_PATH = '/models/speech-commands_v0.5_browser_fft_18w';
+
 let baseRecognizer;
 let transferRecognizer;
+let urlBaseModels = null;
+let loading = null;
 
-(async function initSpeechCommands() {
+/**
+ * Indica de dónde se descarga el modelo de sonidos. Si no se llama a esta función,
+ * se descarga de los servidores de Google.
+ *
+ * @param {string} url la URL base, la misma que se pasa a `getMobilenetEncoder`. El modelo
+ *                     tiene que estar en `<url>/models/speech-commands_v0.5_browser_fft_18w`.
+ */
+export function setAudioModelUrl(url = '') {
+    urlBaseModels = url;
+    loading = null;
+}
 
-    baseRecognizer = speechCommands.create('BROWSER_FFT');
-    await baseRecognizer.ensureModelLoaded();
+function createRecognizer() {
+    if (urlBaseModels === null) {
+        return speechCommands.create('BROWSER_FFT');
+    }
+    // `lml-speech-commands` solo admite direcciones completas, con http:// o https://.
+    const base = typeof document === 'undefined' ? undefined : document.baseURI;
+    const model = new URL(`${urlBaseModels}${AUDIO_MODEL_PATH}/model.json`, base).href;
+    const metadata = new URL(`${urlBaseModels}${AUDIO_MODEL_PATH}/metadata.json`, base).href;
+    return speechCommands.create('BROWSER_FFT', undefined, model, metadata);
+}
 
-    transferRecognizer = baseRecognizer.createTransfer("audio-model");
-
-    //console.log("transferRecognizer");
-    //console.log(transferRecognizer);
-})()
+/**
+ * Carga el modelo de sonidos, una sola vez. `collectExample` y `audioEncoder` ya la llaman;
+ * sirve para tenerlo preparado antes de la primera grabación.
+ *
+ * @returns {Promise<void>}
+ */
+export function loadAudioModel() {
+    if (loading === null) {
+        const current = (async () => {
+            const recognizer = createRecognizer();
+            await recognizer.ensureModelLoaded();
+            baseRecognizer = recognizer;
+            transferRecognizer = recognizer.createTransfer('audio-model');
+        })();
+        loading = current;
+        // Si falla la descarga, el siguiente uso vuelve a intentarlo.
+        current.catch(() => {
+            if (loading === current) loading = null;
+        });
+    }
+    return loading;
+}
 
 export function playRawAudio(rawAudio){
     return speechCommands.utils.playRawAudio(rawAudio);
 }
 
-export function collectExample(label) {
+export async function collectExample(label) {
+    await loadAudioModel();
 
     let options = {
         includeRawAudio: true,
@@ -40,7 +80,8 @@ export function collectExample(label) {
         return example;
     });
 }
-export function audioEncoder(audioDataSet) {
+export async function audioEncoder(audioDataSet) {
+    await loadAudioModel();
 
     let embeddingsPromise = [];
     for (let spec of audioDataSet) {
