@@ -1,6 +1,6 @@
 {
   "name": "lml-algorithms",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "packageManager": "bun@1.3.6",
   "description": "Algoritmos de ML y para la extracción de características de LearningML",
   "main": "src/index.js",

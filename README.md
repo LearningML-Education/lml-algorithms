@@ -11,6 +11,8 @@ Librería de algoritmos de Machine Learning y extractores de características us
 - Extracción de características:
   - Numérica (`numericalEncoder`)
   - Texto tipo Bag of Words (`bowEncoder`)
+    - Admite letras de cualquier alfabeto. No distingue mayúsculas ni tildes («canción» y «cancion» son la misma palabra), pero conserva la ñ y la ç.
+    - Hasta la versión 1.1.1 se borraba la letra con tilde («cancin»). Los vocabularios guardados entonces se siguen reconociendo.
   - Audio (`audioEncoder`)
   - Imagen con MobileNet (`getMobilenetEncoder`)
 - Utilidades para preparación de datos, validación y matriz de confusión.
